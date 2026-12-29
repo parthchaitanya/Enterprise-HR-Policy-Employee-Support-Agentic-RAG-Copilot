@@ -1,262 +1,147 @@
 # Enterprise HR Policy & Employee Support Agentic RAG Copilot
 
-An end-to-end Forward Deployed Engineer (FDE) project that converts an Agentic RAG workflow into a deployable internal HR product using LangGraph, FastAPI, Pinecone, OpenAI, Tavily, HTML, CSS, and JavaScript.
+An agentic RAG assistant that answers employee questions from private company documents first, falls back to web search only when that evidence is weak, and shows every decision it made along the way.
 
-## 1. Business Problem
+**Tech stack:** Python · LangGraph · LangChain · FastAPI · Pinecone · Groq (GPT-OSS 120B) · Hugging Face Embeddings · Tavily · SQLite · Docker
 
-### Customer
-NovaRetail, a fictional 3,000-employee retail company.
+## Why
 
-### Problem
-The HR team maintains many internal documents: leave policies, remote-work rules, payroll guidance, benefits information, onboarding procedures, conduct policies, and HR operations runbooks.
+Employees ask the same policy questions repeatedly because the right document is hard to find, and a generic chatbot may invent an answer. This project checks whether the retrieved evidence is good enough *before* answering, and says so when it is not.
 
-Employees still send repetitive HR questions because they do not know where the correct policy lives, keyword search returns too many documents, generic chatbots may invent policy details, internal documents may not cover current public regulations, and some questions require fresh external information.
+## Features
 
-### Example
-An employee asks:
+- **Private knowledge first:** semantic search over company documents in Pinecone
+- **Evidence grading:** an LLM grades knowledge base and web evidence as `good` or `weak`
+- **Web fallback:** Tavily search runs only when private evidence is weak
+- **Query rewriting:** weak queries are rewritten and retried, then the agent stops instead of guessing
+- **Citations and trace:** each response returns its sources and the decision path
+- **Document ingestion:** PDF, DOCX, TXT and Markdown
+- **Audit log:** question, source used and trace are stored in SQLite
 
-> “How many annual leave days do employees receive?”
+## Workflow
 
-The answer exists in the private company HR knowledge base, so the system should answer from internal policy without searching the public internet.
-
-Another employee asks:
-
-> “What are the latest public holiday rules in Bangladesh?”
-
-The internal KB may not contain current public information. The system should recognize weak private evidence, use external search, grade the evidence, and clearly identify the answer as external information requiring HR validation.
-
-### Business Goal
-Build a secure HR Policy Copilot that:
-
-1. Searches trusted private HR knowledge first.
-2. Checks whether retrieved evidence is sufficient.
-3. Uses web search only when private knowledge is insufficient.
-4. Rewrites weak queries and retries.
-5. Generates grounded answers.
-6. Shows the LangGraph decision path for transparency and debugging.
-7. Lets authorized HR staff add new company documents.
-
-## 2. Why This Is an FDE Project
-
-A Forward Deployed Engineer does more than build an LLM notebook. The FDE translates a customer problem into a usable product:
-
-```text
-Customer Problem
-      ↓
-Discovery & Requirements
-      ↓
-Solution Architecture
-      ↓
-Data / Knowledge Integration
-      ↓
-Agentic RAG Development
-      ↓
-API Development
-      ↓
-User Interface
-      ↓
-Security + Audit + Testing
-      ↓
-Deployment
-      ↓
-Observe + Improve
+```mermaid
+flowchart TD
+    Q[Question] --> R{Route}
+    R -->|Greeting or small talk| D[Direct answer]
+    R -->|Company question| K[Retrieve from Pinecone]
+    K --> G{Grade KB evidence}
+    G -->|Good| A[Answer from KB]
+    G -->|Weak| W[Tavily web search]
+    W --> H{Grade web evidence}
+    H -->|Good| B[Answer from web]
+    H -->|Weak, retry left| X[Rewrite query]
+    X --> K
+    H -->|Weak, no retries left| S[Insufficient evidence]
 ```
 
-## 3. Simple Architecture
+## Tech stack
 
-![System architecture](docs/architecture.png)
+| Layer | Technology |
+|---|---|
+| Agent workflow | LangGraph, LangChain |
+| LLM | Groq, `openai/gpt-oss-120b` |
+| Embeddings | Hugging Face `all-MiniLM-L6-v2` (384 dimensions) |
+| Vector database | Pinecone serverless, cosine similarity |
+| Web search | Tavily |
+| Backend | FastAPI, Uvicorn, Pydantic |
+| Frontend | HTML, CSS, JavaScript, Jinja2 |
+| Audit log | SQLite |
+| Packaging | Docker |
 
-```text
-Employee / HR User
-        ↓
-HTML/CSS/JavaScript Web UI
-        ↓ POST /api/chat
-FastAPI
-        ↓
-LangGraph Agentic RAG Controller
-        ↓
- ┌───────────────┬─────────────────┐
- ↓               ↓
-Private HR KB    Tavily Web Search
-Pinecone         (fallback only)
- └───────┬───────┘
-         ↓
-OpenAI LLM
-Grounded Answer
-```
+## Getting started
 
-## 4. Agentic RAG Workflow
+Requires Python 3.11 and API keys for [Groq](https://console.groq.com), [Pinecone](https://www.pinecone.io) and [Tavily](https://tavily.com).
 
-```text
-Question
-   ↓
-[1] Route Question
-   ├── Greeting / simple chat ─────────→ Direct Answer
-   │
-   └── HR / policy question
-                ↓
-[2] Retrieve from Private Pinecone KB
-                ↓
-[3] Grade Private Evidence
-       ┌────────┴────────┐
-       │                 │
-     GOOD               WEAK
-       │                 │
-       ▼                 ▼
-Generate from KB   [4] Tavily Web Search
-                         ↓
-                  [5] Grade Web Evidence
-                    ┌────┴─────┐
-                    │          │
-                  GOOD        WEAK
-                    │          │
-                    ▼          ▼
-              Generate Web  [6] Rewrite Query
-                               ↓
-                         Retry Private KB
-                               ↓
-                        Max retry reached?
-                               ↓
-                    Insufficient Evidence
-```
-
-## 5. Technology Stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| Agent workflow | LangGraph | Stateful routing and conditional decisions |
-| LLM | OpenAI | Routing, grading, rewriting, answer generation |
-| Embeddings | OpenAI `text-embedding-3-small` | Vector embeddings |
-| Vector DB | Pinecone | Private enterprise HR knowledge base |
-| External search | Tavily | Fallback when company HR KB is insufficient |
-| API | FastAPI | Backend and REST endpoints |
-| Frontend | HTML/CSS/JavaScript | Employee-facing interface |
-| Audit | SQLite | Decision-path logging |
-| Packaging | Docker | Reproducible deployment |
-
-## 6. Project Structure
-
-```text
-Enterprise-HR-Policy-Agentic-RAG-Copilot/
-├── app/
-│   ├── api/routes.py
-│   ├── core/config.py
-│   ├── core/logging.py
-│   ├── rag/state.py
-│   ├── rag/vectorstore.py
-│   ├── rag/workflow.py
-│   ├── services/audit.py
-│   ├── services/ingestion.py
-│   └── main.py
-├── data/sample_kb/
-│   ├── company_hr_handbook.md
-│   └── hr_operations_runbook.md
-├── static/
-│   ├── css/style.css
-│   └── js/app.js
-├── templates/index.html
-├── uploads/
-├── Dockerfile
-├── ingest_sample_kb.py
-├── requirements.txt
-├── run.py
-└── README.md
-```
-
-## 7. Setup
-
-### Step 1 — Create and activate a virtual environment
+**1. Clone and install**
 
 ```bash
+git clone https://github.com/parthchaitanya/Enterprise-HR-Policy-Employee-Support-Agentic-RAG-Copilot.git
+cd Enterprise-HR-Policy-Employee-Support-Agentic-RAG-Copilot
 python -m venv venv
-```
-
-Windows:
-
-```bash
-venv\Scripts\activate
-```
-
-macOS/Linux:
-
-```bash
-source venv/bin/activate
-```
-
-### Step 2 — Install dependencies
-
-```bash
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+pip install langchain-groq langchain-huggingface sentence-transformers
 ```
 
-### Step 3 — Configure environment
-
-Copy `.env.example` to `.env` and add your keys.
+**2. Create a `.env` file in the project root**
 
 ```env
-OPENAI_API_KEY=your_openai_api_key_here
-TAVILY_API_KEY=your_tavily_api_key_here
-PINECONE_API_KEY=your_pinecone_api_key_here
-PINECONE_INDEX_NAME=fde-hr-policy-rag
-PINECONE_NAMESPACE=company-hr-kb
-OPENAI_MODEL=gpt-4o-mini
-EMBEDDING_MODEL=text-embedding-3-small
-ADMIN_API_KEY=change-me-in-production
-APP_ENV=development
+GROQ_API_KEY=your_groq_key
+PINECONE_API_KEY=your_pinecone_key
+TAVILY_API_KEY=your_tavily_key
+ADMIN_API_KEY=choose_a_strong_key
 ```
 
-### Step 4 — Load sample HR knowledge
+> **Warning:** if an index with the configured name already exists with a different embedding dimension, the app deletes and recreates it. Set `PINECONE_INDEX_NAME` to a name used only by this project.
+
+**3. Index the sample documents and run**
 
 ```bash
 python ingest_sample_kb.py
-```
-
-### Step 5 — Run the application
-
-```bash
 python run.py
 ```
 
-Open `http://127.0.0.1:8080` and FastAPI docs at `http://127.0.0.1:8080/docs`.
+Open http://127.0.0.1:8080 for the app, or http://127.0.0.1:8080/docs for the API docs.
 
-## 8. Classroom Demo Scenarios
+## API
 
-### Demo A — Private KB Success
-Ask: **How many annual leave days do employees receive?**
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Health check |
+| `POST` | `/api/chat` | Ask a question |
+| `POST` | `/api/ingest` | Upload and index a document (needs the `X-Admin-Key` header) |
 
-Expected path:
-
-```text
-Router → KB
-Private KB Retrieval
-KB Grade → GOOD
-Generate from Private KB
+```bash
+curl -X POST http://127.0.0.1:8080/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I connect to the company VPN?"}'
 ```
 
-### Demo B — Company Policy Question
-Ask: **How many days per week can I work remotely?**
+The response contains `answer`, `source_used`, `citations`, `trace` and `rewritten_query`.
 
-Expected result: answer from the internal HR handbook, without web search.
+## Configuration
 
-### Demo C — External / Current Information
-Ask: **What are the latest public holiday rules in Bangladesh?**
+Optional `.env` settings and their defaults:
 
-Expected path when internal HR documents are insufficient:
+| Variable | Default |
+|---|---|
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` |
+| `PINECONE_INDEX_NAME` | `enterprise-hr-policy-agentic-rag-copilot` |
+| `PINECONE_NAMESPACE` | `company-it-kit` |
+| `TOP_K` | `4` |
+| `MAX_RETRIES` | `1` |
+
+## Project structure
 
 ```text
-Router → KB
-Private KB Retrieval
-KB Grade → WEAK
-Tavily Search
-Web Grade → GOOD
-Web Answer
+├── app/
+│   ├── api/routes.py            # REST endpoints
+│   ├── core/                    # Settings and logging
+│   ├── rag/
+│   │   ├── state.py             # Graph state and structured outputs
+│   │   ├── vectorstore.py       # Embeddings and Pinecone
+│   │   └── workflow.py          # LangGraph workflow
+│   ├── services/
+│   │   ├── audit.py             # SQLite audit log
+│   │   └── ingestion.py         # Loading and chunking
+│   └── main.py                  # FastAPI app
+├── data/sample_kb/              # Sample documents
+├── static/ and templates/       # Web UI
+├── ingest_sample_kb.py
+├── run.py
+├── Dockerfile
+└── requirements.txt
 ```
 
-### Demo D — Weak Query Rewrite
-Ask an ambiguous HR question such as: **What happens if mine is wrong?**
+## Known limitations
 
-If neither private nor web evidence is sufficient, the workflow can rewrite the query, retry the KB, and eventually stop with insufficient evidence rather than hallucinating.
+- The sample documents, prompts and UI text currently cover IT support; HR content is still to be added.
+- `langchain-groq`, `langchain-huggingface` and `sentence-transformers` must be added to `requirements.txt` before the Docker image will run.
+- `/api/ingest` reads `settings.upload_dir`, but the setting is named `uploads_dir`, so uploads fail until the name is corrected.
+- There is no user authentication on chat, and no automated tests or evaluation set yet.
 
-## 9. What Changed From the IT Support Reference
+## License
 
-The application structure, graph topology, API shape, retrieval logic, ingestion layer, audit layer, Docker setup, and frontend behavior remain the same. Only domain-specific elements were changed: HR prompts, HR configuration names, UI wording, example questions, sample documents, and documentation.
+Apache License 2.0. See [LICENSE](LICENSE).
